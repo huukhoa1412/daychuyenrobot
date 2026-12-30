@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô phỏng Layout 3D — 2 Line Đóng Gói Hội Tụ Robot</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js r128 & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #eef2f6;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+        /* Glassmorphism Industrial HUD */
+        .hud-panel {
+            background: rgba(255, 255, 255, 0.86);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.7);
+            box-shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+        }
+        /* 3D Floating Labels */
+        .label-3d {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            pointer-events: none;
+            z-index: 10;
+            transition: opacity 0.2s ease;
+            white-space: nowrap;
+        }
+        .label-3d-badge {
+            background: rgba(15, 23, 42, 0.85);
+            color: #ffffff;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .label-3d-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 9999px;
+            background: #22c55e;
+        }
+        .label-3d-green .label-3d-badge {
+            background: rgba(21, 128, 61, 0.9);
+            border-color: rgba(134, 239, 172, 0.5);
+        }
+        /* Custom scrollbar for mobile panels */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body>
+    <!-- 3D WebGL Container -->
+    <div id="canvas-container"></div>
+
+    <!-- 3D Projected Labels Layer -->
+    <div id="labels-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+    <!-- TOP BAR HUD -->
+    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Title & Branding -->
+        <div class="hud-panel rounded-xl px-4 py-2.5 flex items-center gap-3 pointer-events-auto">
+            <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
+                3D
+            </div>
+            <div>
+                <h1 class="text-sm sm:text-base font-bold text-slate-800 leading-tight">
+                    Mô phỏng Layout 3D — 2 Line Đóng Gói Hội Tụ Robot 
+                </h1>
+                <p class="text-[11px] text-slate-500 font-medium hidden sm:block">
+                    2 Line song song cách nhau 5,3m • Hội tụ 90° • 1 Robot xếp 2 Pallet • Mâm xoay 
+                </p>
+            </div>
+        </div>
+
+        <!-- Live KPI Badges -->
+        <div class="hud-panel rounded-xl px-3 py-2 flex items-center gap-2 sm:gap-3 pointer-events-auto">
+            <!-- Status Badge -->
+            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200">
+                <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="status-text" class="text-xs font-bold text-emerald-700">Running</span>
+            </div>
+            <!-- Box Counter -->
+            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200">
+                <span class="text-[11px] text-slate-500 font-medium">Sản lượng:</span>
+                <span id="kpi-boxes" class="text-xs font-bold text-slate-800 tabular-nums">0</span>
+                <span class="text-[11px] text-slate-500">thùng</span>
+            </div>
+            <!-- Speed Badge -->
+            <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200">
+                <span class="text-[11px] text-blue-600 font-medium">Tốc độ:</span>
+                <span id="kpi-speed" class="text-xs font-bold text-blue-700 tabular-nums">1.0x</span>
+            </div>
+            <!-- Toggle Sidebar Button -->
+            <button id="btn-toggle-panel" class="p-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700 transition text-xs font-semibold px-2.5 cursor-pointer" title="Ẩn/Hiện bảng điều khiển">
+                Điều khiển
+            </button>
+        </div>
+    </header>
+
+    <!-- COLLAPSIBLE CONTROL PANEL (RIGHT) -->
+    <aside id="control-panel" class="fixed top-20 right-3 z-20 w-72 max-w-[calc(100vw-24px)] hud-panel rounded-2xl p-4 flex flex-col gap-3.5 transition-all duration-300 max-h-[calc(100vh-145px)] overflow-y-auto no-scrollbar">
+        <!-- Simulation Playback -->
+        <div>
+            <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Vận hành mô phỏng</span>
+                <span id="panel-speed-val" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">1.0x</span>
+            </div>
+            <div class="flex gap-2 mb-3">
+                <button id="btn-play-pause" class="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition shadow-sm cursor-pointer flex items-center justify-center gap-1.5">
+                    <span>⏸</span> Tạm dừng
+                </button>
+                <button id="btn-reset-pallets" class="py-2 px-3 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-xs transition cursor-pointer" title="Làm mới 2 Pallet">
+                    ↺ Reset Pallet
+                </button>
+            </div>
+            <label class="block text-[11px] font-medium text-slate-600 mb-1">Tốc độ dây chuyền (0.5x – 3.0x)</label>
+            <input id="speed-slider" type="range" min="0.5" max="3.0" step="0.1" value="1.0" class="w-full accent-emerald-600 cursor-pointer h-1.5 bg-slate-200 rounded-lg">
+        </div>
+
+        <hr class="border-slate-200/80">
+
+        <!-- Robot Pallet Mode Selector -->
+        <div>
+            <span class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Chế độ Robot (Pallet Mode)</span>
+            <div class="grid grid-cols-1 gap-1.5" id="pallet-mode-group">
+                <button data-mode="both" class="mode-btn py-2 px-3 rounded-xl text-left text-xs font-semibold border transition cursor-pointer bg-emerald-600 text-white border-emerald-600 shadow-sm">
+                    ● Cả 2 bên (Both sides)
+                </button>
+                <button data-mode="left" class="mode-btn py-2 px-3 rounded-xl text-left text-xs font-semibold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50">
+                    ○ Chỉ bên Trái (Left)
+                </button>
+                <button data-mode="right" class="mode-btn py-2 px-3 rounded-xl text-left text-xs font-semibold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50">
+                    ○ Chỉ bên Phải (Right)
+                </button>
+            </div>
+        </div>
+
+        <hr class="border-slate-200/80">
+
+        <!-- Live Pallet Counters -->
+        <div>
+            <span class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Trạng thái 2 Pallet (12 thùng/pallet)</span>
+            <div class="grid grid-cols-2 gap-2">
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <div class="text-[11px] font-semibold text-slate-500 mb-0.5">Pallet Trái</div>
+                    <div class="text-sm font-bold text-slate-800 tabular-nums"><span id="left-box-count">0</span> / 12</div>
+                    <div class="text-[10px] text-emerald-600 font-medium mt-0.5">Tầng: <span id="left-layer-count">1</span>/3</div>
+                </div>
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <div class="text-[11px] font-semibold text-slate-500 mb-0.5">Pallet Phải</div>
+                    <div class="text-sm font-bold text-slate-800 tabular-nums"><span id="right-box-count">0</span> / 12</div>
+                    <div class="text-[10px] text-emerald-600 font-medium mt-0.5">Tầng: <span id="right-layer-count">1</span>/3</div>
+                </div>
+            </div>
+        </div>
+
+        <hr class="border-slate-200/80">
+
+        <!-- Display Options -->
+        <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-700">Hiển thị nhãn thiết bị 3D</span>
+            <label class="relative inline-flex items-center cursor-pointer">
+                <input id="toggle-labels" type="checkbox" checked class="sr-only peer">
+                <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
+        </div>
+    </aside>
+
+    <!-- BOTTOM CAMERA PRESETS BAR -->
+    <nav class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-24px)] hud-panel rounded-2xl p-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <button data-cam="overview" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer bg-slate-800 text-white shadow-sm">
+            Toàn cảnh
+        </button>
+        <button data-cam="robot" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70">
+            Robot 
+        </button>
+        <button data-cam="line1" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70">
+            Line 1 (Trái)
+        </button>
+        <button data-cam="line2" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70">
+            Line 2 (Phải)
+        </button>
+        <button data-cam="wrapper" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70">
+            Mâm xoay
+        </button>
+        <button data-cam="top" class="cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70">
+            Góc nhìn trên cao
+        </button>
+    </nav>
+
+    <script>
+    (function() {
+        'use strict';
+
+        // =========================================================================
+        // 1. SIMULATION STATE & CONFIGURATION
+        // =========================================================================
+        const STATE = {
+            running: true,
+            speed: 1.0,
+            palletMode: 'both', // 'both' | 'left' | 'right'
+            showLabels: true,
+            totalBoxesPacked: 0,
+            leftPalletCount: 0,
+            rightPalletCount: 0,
+            maxPerPallet: 12, // 2x2 per layer x 3 layers
+            lastSidePicked: 'right' // alternates starting with 'left'
+        };
+
+        const CAMERA_PRESETS = {
+            overview: { pos: [0, 11.5, 16.5], target: [1.0, 0.8, 0.5] },
+            robot:    { pos: [0, 3.8, 7.6],   target: [0, 1.2, 2.8] },
+            line1:    { pos: [-7.8, 4.2, -1.5], target: [-4.2, 0.9, -3.5] },
+            line2:    { pos: [7.8, 4.2, -1.5],  target: [4.2, 0.9, -3.5] },
+            wrapper:  { pos: [8.8, 4.2, 9.8],   target: [7.2, 1.2, 4.8] },
+            top:      { pos: [0.5, 21.0, 3.5],  target: [0.5, 0, 1.0] }
+        };
+
+        let cameraTransition = null;
+
+        // =========================================================================
+        // 2. PROCEDURAL CANVAS TEXTURES (ZERO EXTERNAL IMAGES)
+        // =========================================================================
+        function createCartonTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            // Kraft cardboard base
+            ctx.fillStyle = '#d8b47c';
+            ctx.fillRect(0, 0, 256, 256);
+
+            // Subtle cardboard grain
+            ctx.fillStyle = 'rgba(139, 98, 48, 0.08)';
+            for (let i = 0; i < 400; i++) {
+                ctx.fillRect(Math.random() * 256, Math.random() * 256, 6, 2);
+            }
+
+            // Border
+            ctx.strokeStyle = '#b9935a';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(3, 3, 250, 250);
+
+            // White label badge
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.roundRect(38, 86, 180, 84, 12);
+            ctx.fill();
+
+            // Blue/Cyan brand text
+            ctx.fillStyle = '#0284c7';
+            ctx.font = 'bold 34px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('Trọng Tín', 128, 124);
+
+            // Cyan accent bar
+            ctx.fillStyle = '#06b6d4';
+            ctx.fillRect(58, 148, 140, 6);
+
+            // Small handling icons bottom right
+            ctx.fillStyle = '#6b4f2a';
+            ctx.fillRect(190, 210, 18, 18);
+            ctx.fillRect(216, 210, 18, 18);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createCartonTopTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#dfc08d';
+            ctx.fillRect(0, 0, 256, 256);
+            // Center packing tape
+            ctx.fillStyle = '#c49b5c';
+            ctx.fillRect(0, 110, 256, 36);
+            // White strapping bands
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(56, 0, 10, 256);
+            ctx.fillRect(190, 0, 10, 256);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createHMITexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 192;
+            const ctx = canvas.getContext('2d');
+
+            // Dark slate bezel
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, 256, 192);
+
+            // Screen background
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(10, 10, 236, 172);
+
+            // Top green status bar
+            ctx.fillStyle = '#16a34a';
+            ctx.fillRect(10, 10, 140, 26);
+            ctx.fillStyle = '#eab308';
+            ctx.fillRect(150, 10, 96, 26);
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 13px sans-serif';
+            ctx.fillText('ITR-GD MAX RUN', 18, 28);
+
+            // Graph area
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillRect(18, 46, 130, 80);
+            ctx.strokeStyle = '#0284c7';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(22, 110);
+            ctx.lineTo(50, 85);
+            ctx.lineTo(80, 95);
+            ctx.lineTo(115, 62);
+            ctx.lineTo(142, 70);
+            ctx.stroke();
+
+            // Right KPI boxes
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillRect(156, 46, 82, 36);
+            ctx.fillStyle = '#22c55e';
+            ctx.fillRect(156, 90, 82, 36);
+
+            // Bottom buttons
+            ctx.fillStyle = '#334155';
+            for (let i = 0; i < 4; i++) {
+                ctx.fillRect(18 + i * 56, 138, 48, 34);
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function createChevronTexture(color = '#3b82f6') {
+            const canvas = document.createElement('canvas');
+            canvas.width = 128;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, 128, 128);
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 14;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            ctx.beginPath();
+            ctx.moveTo(24, 34);
+            ctx.lineTo(64, 78);
+            ctx.lineTo(104, 34);
+            ctx.stroke();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createHazardRingTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const ctx = canvas.getContext('2d');
+            const cx = 256, cy = 256;
+
+            // Outer yellow ring
+            ctx.beginPath();
+            ctx.arc(cx, cy, 248, 0, Math.PI * 2);
+            ctx.fillStyle = '#facc15';
+            ctx.fill();
+
+            // Inner dark grey turntable
+            ctx.beginPath();
+            ctx.arc(cx, cy, 218, 0, Math.PI * 2);
+            ctx.fillStyle = '#334155';
+            ctx.fill();
+
+            // Crosshair lines on turntable
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.moveTo(cx - 200, cy); ctx.lineTo(cx + 200, cy);
+            ctx.moveTo(cx, cy - 200); ctx.lineTo(cx, cy + 200);
+            ctx.stroke();
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        // =========================================================================
+        // 3. THREE.JS SCENE, CAMERA, RENDERER & LIGHTING
+        // =========================================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color('#eef2f6');
+        scene.fog = new THREE.Fog('#eef2f6', 28, 62);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(...CAMERA_PRESETS.overview.pos);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.maxPolarAngle = Math.PI / 2 - 0.03;
+        controls.minDistance = 3;
+        controls.maxDistance = 32;
+        controls.target.set(...CAMERA_PRESETS.overview.target);
+
+        // Soft bright industrial lighting
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xdbe4ee, 0.75);
+        hemiLight.position.set(0, 20, 0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+        dirLight.position.set(10, 18, 12);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 2;
+        dirLight.shadow.camera.far = 45;
+        const d = 18;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.bias = -0.0005;
+        scene.add(dirLight);
+
+        // Shared Materials
+        const MAT = {
+            floor: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7, metalness: 0.05 }),
+            wall: new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 }),
+            column: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }),
+            yellowStripe: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }),
+            greenWalkway: new THREE.MeshStandardMaterial({ color: 0x86efac, transparent: true, opacity: 0.42, roughness: 0.8 }),
+            greenSafety: new THREE.MeshStandardMaterial({ color: 0x22c55e, transparent: true, opacity: 0.25, roughness: 0.6 }),
+            steel: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.6 }),
+            darkMetal: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.5 }),
+            blackMetal: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.4 }),
+            greenRail: new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45 }),
+            blueAccent: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 }),
+            whitePaint: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.1 }),
+            beigeCabinet: new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 }),
+            acrylic: new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.32, roughness: 0.1 }),
+            orangeMachine: new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }),
+            palletBase: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
+            stretchFilm: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, roughness: 0.15, metalness: 0.05 })
+        };
+
+        const cartonSideTex = createCartonTexture();
+        const cartonTopTex = createCartonTopTexture();
+        const cartonMaterials = [
+            new THREE.MeshStandardMaterial({ map: cartonSideTex, roughness: 0.8 }),
+            new THREE.MeshStandardMaterial({ map: cartonSideTex, roughness: 0.8 }),
+            new THREE.MeshStandardMaterial({ map: cartonTopTex, roughness: 0.8 }),
+            new THREE.MeshStandardMaterial({ color: 0xc49b5c, roughness: 0.9 }),
+            new THREE.MeshStandardMaterial({ map: cartonSideTex, roughness: 0.8 }),
+            new THREE.MeshStandardMaterial({ map: cartonSideTex, roughness: 0.8 })
+        ];
+
+        const hmiTex = createHMITexture();
+        const hmiMat = new THREE.MeshBasicMaterial({ map: hmiTex });
+
+        // =========================================================================
+        // 4. FACTORY ENVIRONMENT (FLOOR, WALLS, COLUMNS, MARKINGS)
+        // =========================================================================
+        function buildFactoryEnvironment() {
+            // Main Floor
+            const floor = new THREE.Mesh(new THREE.PlaneGeometry(36, 30), MAT.floor);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Subtle floor grid
+            const grid = new THREE.GridHelper(34, 34, 0xcbd5e1, 0xe2e8f0);
+            grid.position.y = 0.002;
+            scene.add(grid);
+
+            // Back Wall & Yellow Safety Stripe
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(36, 8, 0.3), MAT.wall);
+            backWall.position.set(0, 4, -12);
+            backWall.receiveShadow = true;
+            scene.add(backWall);
+
+            const stripeBack = new THREE.Mesh(new THREE.BoxGeometry(36, 0.18, 0.32), MAT.yellowStripe);
+            stripeBack.position.set(0, 1.4, -11.98);
+            scene.add(stripeBack);
+
+            // Structural Columns
+            const colPositions = [[-11, -11.6], [-4, -11.6], [4, -11.6], [11, -11.6]];
+            colPositions.forEach(([x, z]) => {
+                const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, 8, 0.65), MAT.column);
+                col.position.set(x, 4, z);
+                col.castShadow = true;
+                col.receiveShadow = true;
+                scene.add(col);
+            });
+
+            // Central Green Walkway (5.3m wide between Line 1 & Line 2)
+            const walkway = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 10.2), MAT.greenWalkway);
+            walkway.rotation.x = -Math.PI / 2;
+            walkway.position.set(0, 0.006, -4.0);
+            scene.add(walkway);
+
+            // Green Circular Safety Zone around Robot ITR-GD MAX
+            const safetyRing = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.05, 48), MAT.greenSafety);
+            safetyRing.rotation.x = -Math.PI / 2;
+            safetyRing.position.set(0, 0.007, 3.2);
+            scene.add(safetyRing);
+
+            const safetyFill = new THREE.Mesh(
+                new THREE.CircleGeometry(2.6, 48),
+                new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.08 })
+            );
+            safetyFill.rotation.x = -Math.PI / 2;
+            safetyFill.position.set(0, 0.006, 3.2);
+            scene.add(safetyFill);
+
+            // Directional Floor Chevrons beneath Conveyors
+            const blueChevronTex = createChevronTexture('#3b82f6');
+            blueChevronTex.repeat.set(1, 10);
+            const leftArrowStrip = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.65, 8.5),
+                new THREE.MeshBasicMaterial({ map: blueChevronTex, transparent: true, opacity: 0.75 })
+            );
+            leftArrowStrip.rotation.x = -Math.PI / 2;
+            leftArrowStrip.position.set(-4.2, 0.008, -2.5);
+            scene.add(leftArrowStrip);
+
+            const rightArrowStrip = leftArrowStrip.clone();
+            rightArrowStrip.position.set(4.2, 0.008, -2.5);
+            scene.add(rightArrowStrip);
+
+            // Converging Chevrons (pointing inward toward robot)
+            const greenChevronTex = createChevronTexture('#10b981');
+            greenChevronTex.repeat.set(1, 4);
+            const convLeftArrow = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.55, 2.8),
+                new THREE.MeshBasicMaterial({ map: greenChevronTex, transparent: true, opacity: 0.8 })
+            );
+            convLeftArrow.rotation.x = -Math.PI / 2;
+            convLeftArrow.rotation.z = Math.PI / 2;
+            convLeftArrow.position.set(-2.3, 0.008, 1.8);
+            scene.add(convLeftArrow);
+
+            const convRightArrow = convLeftArrow.clone();
+            convRightArrow.rotation.z = -Math.PI / 2;
+            convRightArrow.position.set(2.3, 0.008, 1.8);
+            scene.add(convRightArrow);
+
+            // Finished Goods Staging Area (Front-Right, Green Border)
+            const stagingFloor = new THREE.Mesh(
+                new THREE.PlaneGeometry(2.6, 2.6),
+                new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.14 })
+            );
+            stagingFloor.rotation.x = -Math.PI / 2;
+            stagingFloor.position.set(10.3, 0.007, 4.8);
+            scene.add(stagingFloor);
+
+            const borderGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(2.6, 2.6));
+            const borderLine = new THREE.LineSegments(borderGeo, new THREE.LineBasicMaterial({ color: 0x16a34a }));
+            borderLine.rotation.x = -Math.PI / 2;
+            borderLine.position.set(10.3, 0.01, 4.8);
+            scene.add(borderLine);
+        }
+
+        // =========================================================================
+        // 5. EQUIPMENT BUILDERS (PACKAGING LINES, ROBOT, WRAPPER, FORKLIFT)
+        // =========================================================================
+        function createRollerConveyor(length, width, height = 0.72) {
+            const group = new THREE.Group();
+
+            // Side rails (steel + green top cap)
+            [-width / 2, width / 2].forEach(xPos => {
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, length), MAT.steel);
+                rail.position.set(xPos, height, 0);
+                rail.castShadow = true;
+                group.add(rail);
+
+                const greenCap = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.03, length), MAT.greenRail);
+                greenCap.position.set(xPos, height + 0.06, 0);
+                group.add(greenCap);
+            });
+
+            // Rollers
+            const rollerCount = Math.max(4, Math.floor(length / 0.18));
+            const rollerGeo = new THREE.CylinderGeometry(0.025, 0.025, width - 0.06, 10);
+            rollerGeo.rotateZ(Math.PI / 2);
+            for (let i = 0; i < rollerCount; i++) {
+                const z = -length / 2 + (i + 0.5) * (length / rollerCount);
+                const roller = new THREE.Mesh(rollerGeo, MAT.steel);
+                roller.position.set(0, height + 0.02, z);
+                group.add(roller);
+            }
+
+            // Support legs
+            const legPositions = [-length / 2 + 0.25, length / 2 - 0.25];
+            if (length > 2.4) legPositions.push(0);
+            legPositions.forEach(z => {
+                [-width / 2 + 0.04, width / 2 - 0.04].forEach(x => {
+                    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, height, 0.05), MAT.steel);
+                    leg.position.set(x, height / 2, z);
+                    leg.castShadow = true;
+                    group.add(leg);
+                });
+            });
+
+            return group;
+        }
+
+        function createCartonErector(side) {
+            const group = new THREE.Group();
+            // Black safety cage frame
+            const cageW = 1.4, cageH = 1.75, cageD = 1.9;
+            const frameGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(cageW, cageH, cageD));
+            const frame = new THREE.LineSegments(frameGeo, new THREE.LineBasicMaterial({ color: 0x0f172a }));
+            frame.position.set(0, cageH / 2 + 0.1, 0);
+            group.add(frame);
+
+            // Corner vertical posts
+            [[-cageW/2, -cageD/2], [cageW/2, -cageD/2], [-cageW/2, cageD/2], [cageW/2, cageD/2]].forEach(([x, z]) => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, cageH, 0.05), MAT.blackMetal);
+                post.position.set(x, cageH / 2 + 0.1, z);
+                post.castShadow = true;
+                group.add(post);
+            });
+
+            // Internal conveyor bed
+            group.add(createRollerConveyor(1.8, 0.65, 0.72));
+
+            // Inclined green carton magazine on outer side
+            const magSide = side === 'left' ? -1 : 1;
+            const magGroup = new THREE.Group();
+            magGroup.position.set(magSide * 1.15, 0.85, -0.2);
+            magGroup.rotation.z = magSide * -0.28;
+
+            const magBase = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.06, 0.75), MAT.greenRail);
+            magGroup.add(magBase);
+
+            // Flat cardboard sheets stacked
+            for (let i = 0; i < 10; i++) {
+                const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.65, 0.68), new THREE.MeshStandardMaterial({ color: 0xd8b47c }));
+                sheet.position.set(-0.35 + i * 0.075, 0.35, 0);
+                sheet.castShadow = true;
+                magGroup.add(sheet);
+            }
+            group.add(magGroup);
+
+            // Beige control cabinet with small HMI & red E-Stop
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.05, 0.45), MAT.beigeCabinet);
+            cab.position.set(-magSide * 0.95, 0.525, 0.45);
+            cab.castShadow = true;
+            group.add(cab);
+
+            const miniHmi = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.16), hmiMat);
+            miniHmi.position.set(-magSide * 0.95, 1.06, 0.45);
+            miniHmi.rotation.x = -Math.PI / 2;
+            group.add(miniHmi);
+
+            const eStop = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 12), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+            eStop.position.set(-magSide * 0.95 + 0.12, 1.06, 0.58);
+            group.add(eStop);
+
+            return group;
+        }
+
+        function createOperatorAndTable(side) {
+            const group = new THREE.Group();
+            const inward = side === 'left' ? 1 : -1;
+
+            // Operator figure
+            const op = new THREE.Group();
+            op.position.set(inward * 0.68, 0, 0);
+            op.rotation.y = inward * -Math.PI / 2;
+
+            // Legs (dark trousers)
+            [-0.1, 0.1].forEach(x => {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.85, 10), MAT.darkMetal);
+                leg.position.set(x, 0.425, 0);
+                leg.castShadow = true;
+                op.add(leg);
+            });
+            // Torso (white shirt)
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.22), MAT.whitePaint);
+            torso.position.set(0, 1.12, 0);
+            torso.castShadow = true;
+            op.add(torso);
+            // Blue apron front
+            const apron = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.52, 0.04), MAT.blueAccent);
+            apron.position.set(0, 0.96, 0.11);
+            op.add(apron);
+            // Head + white cap
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 14), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+            head.position.set(0, 1.54, 0);
+            op.add(head);
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(0.138, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), MAT.whitePaint);
+            cap.position.set(0, 1.56, 0);
+            op.add(cap);
+            group.add(op);
+
+            // Packing table beside operator
+            const table = new THREE.Group();
+            table.position.set(inward * 1.15, 0, -0.75);
+            const top = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.95), MAT.steel);
+            top.position.y = 0.78;
+            top.castShadow = true;
+            table.add(top);
+            [[-0.32, -0.42], [0.32, -0.42], [-0.32, 0.42], [0.32, 0.42]].forEach(([x, z]) => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.78, 0.04), MAT.steel);
+                leg.position.set(x, 0.39, z);
+                table.add(leg);
+            });
+            // Colorful product packs on table
+            const packColors = [0xfef08a, 0xfca5a5, 0x93c5fd];
+            for (let r = 0; r < 3; r++) {
+                for (let c = 0; c < 3; c++) {
+                    const pack = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.18, 0.12, 0.22),
+                        new THREE.MeshStandardMaterial({ color: packColors[(r + c) % 3] })
+                    );
+                    pack.position.set(-0.2 + c * 0.2, 0.87, -0.25 + r * 0.25);
+                    pack.castShadow = true;
+                    table.add(pack);
+                }
+            }
+            group.add(table);
+
+            return group;
+        }
+
+        function createCartonSealer() {
+            const group = new THREE.Group();
+            // Base frame
+            const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.72, 1.3), MAT.whitePaint);
+            base.position.y = 0.36;
+            base.castShadow = true;
+            group.add(base);
+
+            // Blue side drive belts
+            [-0.34, 0.34].forEach(x => {
+                const belt = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 1.15), MAT.blueAccent);
+                belt.position.set(x, 0.86, 0);
+                group.add(belt);
+            });
+
+            // White gantry arch
+            [-0.44, 0.44].forEach(x => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.05, 0.1), MAT.whitePaint);
+                post.position.set(x, 1.24, 0);
+                post.castShadow = true;
+                group.add(post);
+            });
+            const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.1, 0.12), MAT.whitePaint);
+            beam.position.set(0, 1.76, 0);
+            group.add(beam);
+
+            // Top taping head + brown tape roll
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.55), MAT.steel);
+            head.position.set(0, 1.32, 0);
+            group.add(head);
+
+            const tapeRoll = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.12, 0.12, 0.06, 18),
+                new THREE.MeshStandardMaterial({ color: 0xb4834b })
+            );
+            tapeRoll.rotation.z = Math.PI / 2;
+            tapeRoll.position.set(0, 1.54, 0);
+            group.add(tapeRoll);
+
+            // Transparent acrylic side guards
+            [-0.46, 0.46].forEach(x => {
+                const guard = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.85, 1.1), MAT.acrylic);
+                guard.position.set(x, 1.2, 0);
+                group.add(guard);
+            });
+
+            return group;
+        }
+
+        function createStrappingMachine() {
+            const group = new THREE.Group();
+            // Blue & white lower cabinet
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.9), MAT.whitePaint);
+            body.position.y = 0.36;
+            body.castShadow = true;
+            group.add(body);
+
+            const blueTrim = new THREE.Mesh(new THREE.BoxGeometry(1.17, 0.12, 0.92), MAT.blueAccent);
+            blueTrim.position.y = 0.66;
+            group.add(blueTrim);
+
+            // White strapping arch
+            [-0.48, 0.48].forEach(x => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.95, 0.12), MAT.whitePaint);
+                post.position.set(x, 1.2, 0);
+                post.castShadow = true;
+                group.add(post);
+            });
+            const topArch = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.1, 0.12), MAT.whitePaint);
+            topArch.position.set(0, 1.68, 0);
+            group.add(topArch);
+
+            // Yellow strap coil on the side
+            const coil = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.24, 0.12, 20),
+                MAT.yellowStripe
+            );
+            coil.rotation.z = Math.PI / 2;
+            coil.position.set(0.64, 0.38, 0);
+            coil.castShadow = true;
+            group.add(coil);
+
+            return group;
+        }
+
+        function createCornerTransfer() {
+            const group = new THREE.Group();
+            const base = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.74, 0.85), MAT.darkMetal);
+            base.position.y = 0.37;
+            base.castShadow = true;
+            group.add(base);
+
+            const top = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.04, 0.88), MAT.blackMetal);
+            top.position.y = 0.75;
+            group.add(top);
+
+            return group;
+        }
+
+        function buildPackagingLines() {
+            ['left', 'right'].forEach(side => {
+                const x = side === 'left' ? -4.2 : 4.2;
+
+                // 1. Carton Erector CES5040N/A
+                const erector = createCartonErector(side);
+                erector.position.set(x, 0, -7.8);
+                scene.add(erector);
+
+                // 2. Manual Packing Conveyor + Operator & Table
+                const packConv = createRollerConveyor(2.8, 0.65, 0.72);
+                packConv.position.set(x, 0, -5.2);
+                scene.add(packConv);
+
+                const opStation = createOperatorAndTable(side);
+                opStation.position.set(x, 0, -5.2);
+                scene.add(opStation);
+
+                // 3. Carton Sealer MK-FXAT5050D
+                const sealer = createCartonSealer();
+                sealer.position.set(x, 0, -2.5);
+                scene.add(sealer);
+
+                // Connector conveyor
+                const midConv = createRollerConveyor(1.2, 0.65, 0.72);
+                midConv.position.set(x, 0, -1.1);
+                scene.add(midConv);
+
+                // 4. Strapping Machine MH-102A
+                const strapper = createStrappingMachine();
+                strapper.position.set(x, 0, 0.1);
+                scene.add(strapper);
+
+                // 5. 90-degree Corner Transfer
+                const corner = createCornerTransfer();
+                corner.position.set(x, 0, 1.8);
+                scene.add(corner);
+
+                // 6. Converging Horizontal Roller Conveyor (turning inward to robot)
+                const convLen = 2.8;
+                const conv = createRollerConveyor(convLen, 0.65, 0.72);
+                conv.rotation.y = Math.PI / 2;
+                conv.position.set(side === 'left' ? -2.35 : 2.35, 0, 1.8);
+                scene.add(conv);
+
+                // End stop sensor light at pick point
+                const sensorPole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 8), MAT.blackMetal);
+                sensorPole.position.set(side === 'left' ? -0.95 : 0.95, 0.9, 1.45);
+                scene.add(sensorPole);
+
+                const sensorLed = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.04, 10, 10),
+                    new THREE.MeshBasicMaterial({ color: 0xef4444 })
+                );
+                sensorLed.position.set(side === 'left' ? -0.95 : 0.95, 1.06, 1.45);
+                scene.add(sensorLed);
+            });
+        }
+
+        // =========================================================================
+        // 6. CENTRAL ROBOT ITR-GD MAX & TWO PALLET STATIONS
+        // =========================================================================
+        const robotRig = {
+            baseYaw: null,
+            shoulder: null,
+            elbow: null,
+            wrist: null,
+            gripper: null,
+            carriedBox: null,
+            // Analytical IK link lengths
+            L1: 1.55,
+            L2: 1.50,
+            shoulderY: 1.45,
+            basePos: new THREE.Vector3(0, 0, 3.25)
+        };
+
+        function buildRobotAndPallets() {
+            const cell = new THREE.Group();
+            cell.position.copy(robotRig.basePos);
+            scene.add(cell);
+
+            // White Pedestal Base with Slanted HMI
+            const pedestal = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.15, 0.95), MAT.whitePaint);
+            pedestal.position.y = 0.575;
+            pedestal.castShadow = true;
+            pedestal.receiveShadow = true;
+            cell.add(pedestal);
+
+            // Green accent stripe on pedestal
+            const accent = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.08, 0.97), MAT.greenRail);
+            accent.position.y = 0.14;
+            cell.add(accent);
+
+            // Slanted HMI screen facing front (+Z)
+            const hmiPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.44), hmiMat);
+            hmiPanel.position.set(0, 0.82, 0.485);
+            hmiPanel.rotation.x = -0.18;
+            cell.add(hmiPanel);
+
+            // Rotating Base Turret (Yaw)
+            const baseYaw = new THREE.Group();
+            baseYaw.position.set(0, 1.15, 0);
+            cell.add(baseYaw);
+            robotRig.baseYaw = baseYaw;
+
+            const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.32, 20), MAT.steel);
+            turret.position.y = 0.16;
+            turret.castShadow = true;
+            baseYaw.add(turret);
+
+            // Shoulder Joint
+            const shoulder = new THREE.Group();
+            shoulder.position.set(0, 0.30, 0);
+            baseYaw.add(shoulder);
+            robotRig.shoulder = shoulder;
+
+            const shJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 16), MAT.steel);
+            shJoint.rotation.z = Math.PI / 2;
+            shoulder.add(shJoint);
+
+            // Green joint ring
+            const shRing = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.36, 16), MAT.greenRail);
+            shRing.rotation.z = Math.PI / 2;
+            shRing.scale.set(0.65, 1.02, 0.65);
+            shoulder.add(shRing);
+
+            // Upper Arm (Black/Charcoal)
+            const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, robotRig.L1, 14), MAT.blackMetal);
+            upperArm.position.y = robotRig.L1 / 2;
+            upperArm.castShadow = true;
+            shoulder.add(upperArm);
+
+            // Elbow Joint
+            const elbow = new THREE.Group();
+            elbow.position.set(0, robotRig.L1, 0);
+            shoulder.add(elbow);
+            robotRig.elbow = elbow;
+
+            const elJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.30, 16), MAT.steel);
+            elJoint.rotation.z = Math.PI / 2;
+            elbow.add(elJoint);
+
+            // Forearm (Black/Charcoal)
+            const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, robotRig.L2, 14), MAT.blackMetal);
+            forearm.position.y = robotRig.L2 / 2;
+            forearm.castShadow = true;
+            elbow.add(forearm);
+
+            // Wrist (always kept vertical)
+            const wrist = new THREE.Group();
+            wrist.position.set(0, robotRig.L2, 0);
+            elbow.add(wrist);
+            robotRig.wrist = wrist;
+
+            const wristStem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.28, 12), MAT.steel);
+            wristStem.position.y = -0.14;
+            wrist.add(wristStem);
+
+            // Black Vacuum Suction Gripper
+            const gripper = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.34), MAT.blackMetal);
+            gripper.position.y = -0.30;
+            gripper.castShadow = true;
+            wrist.add(gripper);
+            robotRig.gripper = gripper;
+
+            // Left & Right Pallet Stations
+            [-1.7, 1.7].forEach(px => {
+                const pGroup = new THREE.Group();
+                pGroup.position.set(px, 0, 3.35);
+
+                // Dark grey pallet base
+                const base = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.14, 1.3), MAT.palletBase);
+                base.position.y = 0.07;
+                base.castShadow = true;
+                base.receiveShadow = true;
+                pGroup.add(base);
+
+                // Yellow corner stops
+                [[-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]].forEach(([cx, cz]) => {
+                    const stop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.12), MAT.yellowStripe);
+                    stop.position.set(cx, 0.09, cz);
+                    pGroup.add(stop);
+                });
+
+                scene.add(pGroup);
+            });
+        }
+
+        // Inverse Kinematics solver for 2-link arm + base yaw
+        function setRobotTarget(worldTarget) {
+            const dx = worldTarget.x - robotRig.basePos.x;
+            const dz = worldTarget.z - robotRig.basePos.z;
+            const dy = (worldTarget.y + 0.34) - robotRig.shoulderY; // +0.34 for gripper offset
+
+            const yaw = Math.atan2(dx, dz);
+            const r = Math.hypot(dx, dz);
+            const dist = Math.min(Math.hypot(r, dy), robotRig.L1 + robotRig.L2 - 0.05);
+
+            const L1 = robotRig.L1, L2 = robotRig.L2;
+            const cosElbow = THREE.MathUtils.clamp((dist * dist - L1 * L1 - L2 * L2) / (2 * L1 * L2), -1, 1);
+            const elbowAngle = Math.acos(cosElbow); // bend downward
+
+            const phi = Math.atan2(r, dy);
+            const cosBeta = THREE.MathUtils.clamp((dist * dist + L1 * L1 - L2 * L2) / (2 * L1 * dist), -1, 1);
+            const beta = Math.acos(cosBeta);
+            const shoulderAngle = phi - beta;
+
+            robotRig.baseYaw.rotation.y = yaw;
+            robotRig.shoulder.rotation.x = shoulderAngle;
+            robotRig.elbow.rotation.x = elbowAngle;
+            // Keep wrist vertical
+            robotRig.wrist.rotation.x = -(shoulderAngle + elbowAngle);
+        }
+
+        // =========================================================================
+        // 7. STRETCH WRAPPER MK-1620-PS, STAGING PALLET & ORANGE FORKLIFT
+        // =========================================================================
+        let wrapperTurntable = null;
+        let wrapperCarriage = null;
+        let forkliftGroup = null;
+        let forkliftBeacon = null;
+
+        function createFullStackedPallet(wrapped = true) {
+            const group = new THREE.Group();
+            const base = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.14, 1.25), MAT.palletBase);
+            base.position.y = 0.07;
+            base.castShadow = true;
+            group.add(base);
+
+            const bw = 0.52, bh = 0.42, bd = 0.52;
+            for (let layer = 0; layer < 3; layer++) {
+                for (let ix = 0; ix < 2; ix++) {
+                    for (let iz = 0; iz < 2; iz++) {
+                        const box = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), cartonMaterials);
+                        box.position.set(
+                            (ix === 0 ? -0.28 : 0.28),
+                            0.14 + bh / 2 + layer * bh,
+                            (iz === 0 ? -0.28 : 0.28)
+                        );
+                        box.castShadow = true;
+                        group.add(box);
+                    }
+                }
+            }
+
+            if (wrapped) {
+                const film = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.30, 1.12), MAT.stretchFilm);
+                film.position.y = 0.14 + 0.65;
+                group.add(film);
+            }
+            return group;
+        }
+
+        function buildWrapperAndForklift() {
+            // 1. Turntable Stretch Wrapper MK-1620-PS at (6.5, 0, 4.8)
+            const wrapperGroup = new THREE.Group();
+            wrapperGroup.position.set(6.5, 0, 4.8);
+            scene.add(wrapperGroup);
+
+            const hazardTex = createHazardRingTexture();
+            wrapperTurntable = new THREE.Group();
+            const disc = new THREE.Mesh(
+                new THREE.CylinderGeometry(1.35, 1.38, 0.12, 36),
+                [MAT.darkMetal, new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.6 }), MAT.darkMetal]
+            );
+            disc.position.y = 0.06;
+            disc.receiveShadow = true;
+            wrapperTurntable.add(disc);
+
+            const palletOnWrapper = createFullStackedPallet(true);
+            palletOnWrapper.position.y = 0.12;
+            wrapperTurntable.add(palletOnWrapper);
+            wrapperGroup.add(wrapperTurntable);
+
+            // Tall vertical mast
+            const mast = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.75, 0.42), MAT.blackMetal);
+            mast.position.set(1.65, 1.375, 0);
+            mast.castShadow = true;
+            wrapperGroup.add(mast);
+
+            // Orange Film Carriage moving up & down
+            wrapperCarriage = new THREE.Group();
+            wrapperCarriage.position.set(1.32, 0.7, 0);
+            const carriageBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.52, 0.36), MAT.orangeMachine);
+            carriageBody.castShadow = true;
+            wrapperCarriage.add(carriageBody);
+
+            const filmRoll = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.48, 16), MAT.whitePaint);
+            filmRoll.position.set(-0.2, 0, 0.18);
+            wrapperCarriage.add(filmRoll);
+            wrapperGroup.add(wrapperCarriage);
+
+            // 2. Finished Goods Staging Pallet at (10.3, 0, 4.8)
+            const stagedPallet = createFullStackedPallet(true);
+            stagedPallet.position.set(10.3, 0, 4.8);
+            scene.add(stagedPallet);
+
+            // 3. Orange Counterbalance Forklift
+            forkliftGroup = new THREE.Group();
+            forkliftGroup.position.set(4.5, 0, 8.2);
+            forkliftGroup.rotation.y = -Math.PI / 2;
+            scene.add(forkliftGroup);
+
+            // Body
+            const flBody = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.75, 1.75), MAT.orangeMachine);
+            flBody.position.set(0, 0.58, 0);
+            flBody.castShadow = true;
+            forkliftGroup.add(flBody);
+
+            // Wheels
+            const wheelGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.18, 16);
+            wheelGeo.rotateZ(Math.PI / 2);
+            [[-0.6, 0.55], [0.6, 0.55], [-0.55, -0.58], [0.55, -0.58]].forEach(([wx, wz]) => {
+                const w = new THREE.Mesh(wheelGeo, MAT.blackMetal);
+                w.position.set(wx, 0.26, wz);
+                forkliftGroup.add(w);
+            });
+
+            // Overhead Guard
+            [[-0.5, -0.6], [0.5, -0.6], [-0.5, 0.55], [0.5, 0.55]].forEach(([px, pz]) => {
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.25, 0.06), MAT.blackMetal);
+                post.position.set(px, 1.55, pz);
+                forkliftGroup.add(post);
+            });
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.06, 1.25), MAT.blackMetal);
+            roof.position.set(0, 2.18, -0.02);
+            forkliftGroup.add(roof);
+
+            // Warning Beacon
+            forkliftBeacon = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.06, 0.07, 0.12, 12),
+                new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+            );
+            forkliftBeacon.position.set(0, 2.27, -0.4);
+            forkliftGroup.add(forkliftBeacon);
+
+            // Front Mast & Forks
+            [-0.36, 0.36].forEach(mx => {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.1, 0.1), MAT.blackMetal);
+                m.position.set(mx, 1.15, 0.96);
+                forkliftGroup.add(m);
+            });
+            [-0.28, 0.28].forEach(fx => {
+                const fork = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 1.05), MAT.darkMetal);
+                fork.position.set(fx, 0.16, 1.48);
+                forkliftGroup.add(fork);
+            });
+
+            // Seated Driver (blue uniform + yellow hard hat)
+            const driverTorso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.5, 0.24), MAT.blueAccent);
+            driverTorso.position.set(0, 1.22, -0.15);
+            forkliftGroup.add(driverTorso);
+            const driverHead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 12), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+            driverHead.position.set(0, 1.6, -0.15);
+            forkliftGroup.add(driverHead);
+            const hardHat = new THREE.Mesh(new THREE.SphereGeometry(0.135, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), MAT.yellowStripe);
+            hardHat.position.set(0, 1.62, -0.15);
+            forkliftGroup.add(hardHat);
+        }
+
+        // =========================================================================
+        // 8. CARTON CONVEYOR FLOW & ROBOT PALLETIZING LOGIC
+        // =========================================================================
+        const BOX_SIZE = { w: 0.48, h: 0.38, d: 0.48 };
+        const boxGeo = new THREE.BoxGeometry(BOX_SIZE.w, BOX_SIZE.h, BOX_SIZE.d);
+
+        const conveyors = {
+            left:  { boxes: [], spawnTimer: 0, pickReadyBox: null },
+            right: { boxes: [], spawnTimer: 1.2, pickReadyBox: null }
+        };
+
+        const palletBoxes = { left: [], right: [] };
+
+        function spawnConveyorBox(side) {
+            const mesh = new THREE.Mesh(boxGeo, cartonMaterials);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            const startX = side === 'left' ? -4.2 : 4.2;
+            mesh.position.set(startX, 0.75 + BOX_SIZE.h / 2, -7.2);
+            scene.add(mesh);
+
+            conveyors[side].boxes.push({
+                mesh,
+                phase: 'straight', // 'straight' -> 'converge' -> 'waiting'
+                side
+            });
+        }
+
+        function updateConveyors(dt) {
+            const convSpeed = 1.65 * dt;
+            ['left', 'right'].forEach(side => {
+                const line = conveyors[side];
+                line.spawnTimer -= dt;
+                if (line.spawnTimer <= 0 && line.boxes.length < 5) {
+                    spawnConveyorBox(side);
+                    line.spawnTimer = 2.6;
+                }
+
+                const pickX = side === 'left' ? -1.15 : 1.15;
+                const dirX = side === 'left' ? 1 : -1;
+
+                for (let i = 0; i < line.boxes.length; i++) {
+                    const b = line.boxes[i];
+                    if (b.phase === 'straight') {
+                        b.mesh.position.z += convSpeed;
+                        if (b.mesh.position.z >= 1.8) {
+                            b.mesh.position.z = 1.8;
+                            b.phase = 'converge';
+                        }
+                    } else if (b.phase === 'converge') {
+                        // Prevent overlapping with box ahead
+                        const targetX = pickX - dirX * (i * 0.62);
+                        const distToTarget = (targetX - b.mesh.position.x) * dirX;
+                        if (distToTarget > 0.02) {
+                            b.mesh.position.x += dirX * Math.min(convSpeed, distToTarget);
+                        } else if (i === 0) {
+                            b.mesh.position.x = pickX;
+                            b.phase = 'waiting';
+                            line.pickReadyBox = b;
+                        }
+                    }
+                }
+            });
+        }
+
+        // Robot Cycle State Machine
+        const HOME_POS = new THREE.Vector3(0, 1.85, 2.0);
+        const robotState = {
+            phase: 'idle', // 'idle' | 'move_pick_above' | 'descend_pick' | 'lift_pick' | 'move_place_above' | 'descend_place' | 'lift_place'
+            t: 0,
+            fromPos: HOME_POS.clone(),
+            toPos: HOME_POS.clone(),
+            currentPos: HOME_POS.clone(),
+            activeSide: null,
+            targetSlotPos: new THREE.Vector3()
+        };
+
+        function getNextPalletSlot(side) {
+            const count = side === 'left' ? STATE.leftPalletCount : STATE.rightPalletCount;
+            const layer = Math.floor(count / 4);
+            const idxInLayer = count % 4;
+            const col = idxInLayer % 2;
+            const row = Math.floor(idxInLayer / 2);
+
+            const baseX = side === 'left' ? -1.7 : 1.7;
+            const baseZ = 3.35;
+            return new THREE.Vector3(
+                baseX + (col === 0 ? -0.27 : 0.27),
+                0.14 + BOX_SIZE.h / 2 + layer * BOX_SIZE.h,
+                baseZ + (row === 0 ? -0.27 : 0.27)
+            );
+        }
+
+        function resetPallets(targetSide = 'all') {
+            ['left', 'right'].forEach(side => {
+                if (targetSide !== 'all' && targetSide !== side) return;
+                palletBoxes[side].forEach(m => scene.remove(m));
+                palletBoxes[side] = [];
+                if (side === 'left') STATE.leftPalletCount = 0;
+                else STATE.rightPalletCount = 0;
+            });
+            updateHUD();
+        }
+
+        function startRobotMove(nextPhase, targetVec) {
+            robotState.phase = nextPhase;
+            robotState.t = 0;
+            robotState.fromPos.copy(robotState.currentPos);
+            robotState.toPos.copy(targetVec);
+        }
+
+        function updateRobot(dt) {
+            if (robotState.phase === 'idle') {
+                // Determine which side to service based on Pallet Mode
+                let chosen = null;
+                if (STATE.palletMode === 'left') {
+                    if (conveyors.left.pickReadyBox) chosen = 'left';
+                } else if (STATE.palletMode === 'right') {
+                    if (conveyors.right.pickReadyBox) chosen = 'right';
+                } else {
+                    // Alternate left/right
+                    const preferred = STATE.lastSidePicked === 'left' ? 'right' : 'left';
+                    const fallback = preferred === 'left' ? 'right' : 'left';
+                    if (conveyors[preferred].pickReadyBox) chosen = preferred;
+                    else if (conveyors[fallback].pickReadyBox) chosen = fallback;
+                }
+
+                if (chosen) {
+                    // Auto reset pallet if full
+                    if ((chosen === 'left' && STATE.leftPalletCount >= STATE.maxPerPallet) ||
+                        (chosen === 'right' && STATE.rightPalletCount >= STATE.maxPerPallet)) {
+                        resetPallets(chosen);
+                    }
+
+                    robotState.activeSide = chosen;
+                    STATE.lastSidePicked = chosen;
+                    const pickX = chosen === 'left' ? -1.15 : 1.15;
+                    startRobotMove('move_pick_above', new THREE.Vector3(pickX, 1.65, 1.8));
+                } else {
+                    robotState.currentPos.lerp(HOME_POS, Math.min(1, dt * 3));
+                    setRobotTarget(robotState.currentPos);
+                }
+                return;
+            }
+
+            // Smooth cubic easing interpolation
+            const duration = (robotState.phase.includes('descend') || robotState.phase.includes('lift')) ? 0.35 : 0.65;
+            robotState.t = Math.min(1, robotState.t + dt / duration);
+            const ease = robotState.t < 0.5
+                ? 2 * robotState.t * robotState.t
+                : 1 - Math.pow(-2 * robotState.t + 2, 2) / 2;
+
+            robotState.currentPos.lerpVectors(robotState.fromPos, robotState.toPos, ease);
+            setRobotTarget(robotState.currentPos);
+
+            // Keep carried box attached under gripper
+            if (robotRig.carriedBox) {
+                robotRig.carriedBox.position.set(
+                    robotState.currentPos.x,
+                    robotState.currentPos.y - BOX_SIZE.h / 2 - 0.02,
+                    robotState.currentPos.z
+                );
+            }
+
+            if (robotState.t >= 1) {
+                const side = robotState.activeSide;
+                const pickX = side === 'left' ? -1.15 : 1.15;
+
+                if (robotState.phase === 'move_pick_above') {
+                    startRobotMove('descend_pick', new THREE.Vector3(pickX, 0.75 + BOX_SIZE.h + 0.04, 1.8));
+                } else if (robotState.phase === 'descend_pick') {
+                    // Attach box from conveyor
+                    const ready = conveyors[side].pickReadyBox;
+                    if (ready) {
+                        robotRig.carriedBox = ready.mesh;
+                        conveyors[side].boxes.shift();
+                        conveyors[side].pickReadyBox = null;
+                    }
+                    startRobotMove('lift_pick', new THREE.Vector3(pickX, 1.95, 1.8));
+                } else if (robotState.phase === 'lift_pick') {
+                    robotState.targetSlotPos.copy(getNextPalletSlot(side));
+                    startRobotMove('move_place_above', new THREE.Vector3(
+                        robotState.targetSlotPos.x,
+                        robotState.targetSlotPos.y + 0.85,
+                        robotState.targetSlotPos.z
+                    ));
+                } else if (robotState.phase === 'move_place_above') {
+                    startRobotMove('descend_place', new THREE.Vector3(
+                        robotState.targetSlotPos.x,
+                        robotState.targetSlotPos.y + BOX_SIZE.h / 2 + 0.02,
+                        robotState.targetSlotPos.z
+                    ));
+                } else if (robotState.phase === 'descend_place') {
+                    // Release box onto pallet
+                    if (robotRig.carriedBox) {
+                        robotRig.carriedBox.position.copy(robotState.targetSlotPos);
+                        palletBoxes[side].push(robotRig.carriedBox);
+                        robotRig.carriedBox = null;
+                        STATE.totalBoxesPacked++;
+                        if (side === 'left') STATE.leftPalletCount++;
+                        else STATE.rightPalletCount++;
+                        updateHUD();
+                    }
+                    startRobotMove('lift_place', new THREE.Vector3(
+                        robotState.targetSlotPos.x,
+                        1.95,
+                        robotState.targetSlotPos.z
+                    ));
+                } else if (robotState.phase === 'lift_place') {
+                    robotState.phase = 'idle';
+                }
+            }
+        }
+
+        // =========================================================================
+        // 9. 3D FLOATING EQUIPMENT LABELS
+        // =========================================================================
+        const LABELS_DATA = [
+            { text: 'Máy dựng thùng', pos: new THREE.Vector3(-4.2, 2.2, -7.8) },
+            { text: 'Máy dựng thùng', pos: new THREE.Vector3(4.2, 2.2, -7.8) },
+            { text: 'Máy dán thùng', pos: new THREE.Vector3(-4.2, 2.1, -2.5) },
+            { text: 'Máy đóng đai', pos: new THREE.Vector3(4.2, 2.0, 0.1) },
+            { text: 'Lối đi xanh 5,3m', pos: new THREE.Vector3(0, 0.25, -4.0), green: true },
+            { text: 'Robot TRỌNG TÍN', pos: new THREE.Vector3(0, 2.85, 3.25), green: true },
+            { text: 'Mâm xoay', pos: new THREE.Vector3(6.5, 2.85, 4.8) },
+            { text: 'Khu thành phẩm', pos: new THREE.Vector3(10.3, 1.8, 4.8), green: true }
+        ];
+
+        const labelsLayer = document.getElementById('labels-layer');
+        const labelElements = LABELS_DATA.map(item => {
+            const el = document.createElement('div');
+            el.className = 'label-3d' + (item.green ? ' label-3d-green' : '');
+            el.innerHTML = `<div class="label-3d-badge"><span class="label-3d-dot"></span><span>${item.text}</span></div>`;
+            labelsLayer.appendChild(el);
+            return { el, pos: item.pos };
+        });
+
+        function update3DLabels() {
+            if (!STATE.showLabels) {
+                labelsLayer.style.display = 'none';
+                return;
+            }
+            labelsLayer.style.display = 'block';
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            labelElements.forEach(({ el, pos }) => {
+                const v = pos.clone().project(camera);
+                if (v.z > 1) {
+                    el.style.opacity = '0';
+                } else {
+                    const x = (v.x * 0.5 + 0.5) * width;
+                    const y = (-v.y * 0.5 + 0.5) * height;
+                    el.style.left = `${x}px`;
+                    el.style.top = `${y}px`;
+                    el.style.opacity = '1';
+                }
+            });
+        }
+
+        // =========================================================================
+        // 10. UI CONTROLS & EVENT LISTENERS
+        // =========================================================================
+        function updateHUD() {
+            document.getElementById('kpi-boxes').textContent = STATE.totalBoxesPacked;
+            document.getElementById('kpi-speed').textContent = `${STATE.speed.toFixed(1)}x`;
+            document.getElementById('panel-speed-val').textContent = `${STATE.speed.toFixed(1)}x`;
+            document.getElementById('left-box-count').textContent = STATE.leftPalletCount;
+            document.getElementById('right-box-count').textContent = STATE.rightPalletCount;
+            document.getElementById('left-layer-count').textContent = Math.min(3, Math.floor(STATE.leftPalletCount / 4) + 1);
+            document.getElementById('right-layer-count').textContent = Math.min(3, Math.floor(STATE.rightPalletCount / 4) + 1);
+        }
+
+        // Play / Pause
+        const btnPlayPause = document.getElementById('btn-play-pause');
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        btnPlayPause.addEventListener('click', () => {
+            STATE.running = !STATE.running;
+            if (STATE.running) {
+                btnPlayPause.innerHTML = '<span>⏸</span> Tạm dừng';
+                btnPlayPause.classList.replace('bg-amber-500', 'bg-emerald-600');
+                statusText.textContent = 'Running';
+                statusText.className = 'text-xs font-bold text-emerald-700';
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+            } else {
+                btnPlayPause.innerHTML = '<span>▶</span> Tiếp tục';
+                btnPlayPause.classList.replace('bg-emerald-600', 'bg-amber-500');
+                statusText.textContent = 'StandBy';
+                statusText.className = 'text-xs font-bold text-amber-700';
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+            }
+        });
+
+        // Speed Slider
+        document.getElementById('speed-slider').addEventListener('input', (e) => {
+            STATE.speed = parseFloat(e.target.value);
+            updateHUD();
+        });
+
+        // Reset Pallets
+        document.getElementById('btn-reset-pallets').addEventListener('click', () => resetPallets('all'));
+
+        // Pallet Mode Buttons
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                STATE.palletMode = btn.dataset.mode;
+                document.querySelectorAll('.mode-btn').forEach(b => {
+                    const active = b.dataset.mode === STATE.palletMode;
+                    b.className = active
+                        ? 'mode-btn py-2 px-3 rounded-xl text-left text-xs font-semibold border transition cursor-pointer bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'mode-btn py-2 px-3 rounded-xl text-left text-xs font-semibold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:bg-slate-50';
+                    b.textContent = (active ? '● ' : '○ ') + b.textContent.slice(2);
+                });
+            });
+        });
+
+        // Toggle 3D Labels
+        document.getElementById('toggle-labels').addEventListener('change', (e) => {
+            STATE.showLabels = e.target.checked;
+        });
+
+        // Toggle Control Panel
+        const controlPanel = document.getElementById('control-panel');
+        document.getElementById('btn-toggle-panel').addEventListener('click', () => {
+            controlPanel.classList.toggle('translate-x-[120%]');
+            controlPanel.classList.toggle('opacity-0');
+        });
+
+        // Camera Presets
+        document.querySelectorAll('.cam-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const preset = CAMERA_PRESETS[btn.dataset.cam];
+                if (!preset) return;
+                cameraTransition = {
+                    startPos: camera.position.clone(),
+                    endPos: new THREE.Vector3(...preset.pos),
+                    startTarget: controls.target.clone(),
+                    endTarget: new THREE.Vector3(...preset.target),
+                    t: 0
+                };
+                document.querySelectorAll('.cam-btn').forEach(b => {
+                    const active = b === btn;
+                    b.className = active
+                        ? 'cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer bg-slate-800 text-white shadow-sm'
+                        : 'cam-btn px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer text-slate-700 hover:bg-slate-200/70';
+                });
+            });
+        });
+
+        // Cancel camera transition if user manually orbits
+        controls.addEventListener('start', () => { cameraTransition = null; });
+
+        // Responsive Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // =========================================================================
+        // 11. INITIALIZE SCENE & ANIMATION LOOP
+        // =========================================================================
+        buildFactoryEnvironment();
+        buildPackagingLines();
+        buildRobotAndPallets();
+        buildWrapperAndForklift();
+        setRobotTarget(HOME_POS);
+        updateHUD();
+
+        // Pre-spawn initial boxes on both lines
+        spawnConveyorBox('left');
+        spawnConveyorBox('right');
+
+        const clock = new THREE.Clock();
+        let elapsedSim = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const rawDt = Math.min(clock.getDelta(), 0.05);
+
+            // Smooth camera preset transition
+            if (cameraTransition) {
+                cameraTransition.t = Math.min(1, cameraTransition.t + rawDt * 1.8);
+                const ease = 1 - Math.pow(1 - cameraTransition.t, 3);
+                camera.position.lerpVectors(cameraTransition.startPos, cameraTransition.endPos, ease);
+                controls.target.lerpVectors(cameraTransition.startTarget, cameraTransition.endTarget, ease);
+                if (cameraTransition.t >= 1) cameraTransition = null;
+            }
+
+            if (STATE.running) {
+                const dt = rawDt * STATE.speed;
+                elapsedSim += dt;
+
+                // Update conveyors & robot palletizer
+                updateConveyors(dt);
+                updateRobot(dt);
+
+                // Animate Stretch Wrapper MK-1620-PS
+                if (wrapperTurntable && wrapperCarriage) {
+                    wrapperTurntable.rotation.y += dt * 1.4;
+                    wrapperCarriage.position.y = 1.05 + Math.sin(elapsedSim * 1.1) * 0.55;
+                }
+
+                // Animate Orange Forklift patrolling front lane
+                if (forkliftGroup) {
+                    const patrolX = Math.sin(elapsedSim * 0.35) * 4.5 + 2.0;
+                    const dir = Math.cos(elapsedSim * 0.35) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+                    forkliftGroup.position.x = patrolX;
+                    forkliftGroup.rotation.y = THREE.MathUtils.lerp(forkliftGroup.rotation.y, dir, dt * 4);
+                    // Flashing amber beacon
+                    forkliftBeacon.material.color.setHex(Math.floor(elapsedSim * 6) % 2 === 0 ? 0xf59e0b : 0xfef08a);
+                }
+            }
+
+            controls.update();
+            renderer.render(scene, camera);
+            update3DLabels();
+        }
+
+        window.onload = function() {
+            animate();
+        };
+    })();
+    </script>
+</body>
+</html>
